@@ -84,7 +84,41 @@ A person needs a `firstName` or `lastName`; an organisation, opportunity or proj
   a plain web address. Capsule builds the full `url` itself.
 - Change a phone number: `"phoneNumbers": [{"id": 1, "number": "01234 000000"}]`.
   Remove one: `"phoneNumbers": [{"id": 1, "_delete": true}]`.
-- `owner: {"id": userId}` and `team: {"id": teamId}` assign the contact.
+- `owner: {"id": userId}` and `team: {"id": teamId}` assign the contact; `null` clears either.
+
+## Owners and teams
+
+The same two fields assign contacts, opportunities and projects. A contact can have neither; give
+an opportunity or a project at least one. With both, the owner must belong to the team, or Capsule
+replies 422 "owner is not a member of the team"; change both in one PUT if need be. Where the
+account has access controls, the change can hide the record from the user, and the reply is then
+only a "Private" stand-in: warn them first ([gotchas.md](gotchas.md#owners-teams-and-access)).
+
+## Associations
+
+How two contacts relate ("Director of" / "Directed by"). There's no endpoint of their own: read them
+with `embed=associations` (each is listed on both contacts) and change them through the contact
+that is the association's `fromParty`.
+
+1. Pick a definition from `/parties/associations/definitions`. The `fromParty` is what `fromName`
+   says of the `toParty`: for "Director of", the person is `fromParty` and the organisation
+   `toParty`. `fromType` and `toType` (`PERSON`, `ORGANISATION` or null for either) limit each end.
+   A `SYMMETRIC` one has no `toName`; use `fromName` at both ends.
+2. Read `GET /parties/{fromParty}?embed=associations`.
+3. `PUT /parties/{fromParty}?embed=associations` with **every existing association, with its `id`**,
+   plus the change:
+
+```json
+{"party": {"associations": [
+  {"id": 502, "definition": 1288, "fromParty": 11587, "toParty": 80},
+  {"definition": 1284, "fromParty": 11587, "toParty": 91},
+  {"id": 503, "_delete": true}
+]}}
+```
+
+`definition`, `fromParty` and `toParty` are bare ids. Remove one with `_delete`: leaving it out of the
+list removes nothing and gives no error. Check the reply's `associations` to be sure. (Checked live
+on 2026-12-02.)
 
 ## Tags
 
@@ -128,7 +162,10 @@ that tag.
 - Milestones belong to pipelines; pick from `/pipelines/{id}/milestones`, not `/milestones`.
 - Close as lost: set the pipeline's Lost milestone and `"lostReason": {"id": N}`. Close as won:
   set the Won milestone. Capsule fills `closedOn`.
-- `value` with no `currency` uses the account's default; `"value": null` clears it.
+- Reopen: set an open milestone. Capsule clears `closedOn` and the lost reason.
+- A milestone from another pipeline moves the opportunity to that pipeline.
+- `value` with no `currency` uses the account's default; `"value": null` clears it (the reply then
+  has `"value": {"amount": null, "currency": "GBP"}`).
 - Additional contacts aren't in the body: `POST /opportunities/{id}/parties/{partyId}`.
 - Read and write with `?embed=tags,fields,market` so the reply shows the opportunity's market.
 
@@ -150,7 +187,7 @@ number of periods (a whole number, at least 1); the total is value × duration.
 
 An opportunity's value comes **either** from products **or** from an amount with payment
 terms, never both. Once an opportunity has line items, Capsule works the value out from them
-(after discount, with tax), sets the currency to the market's and keeps the terms `FIXED`. So
+(after discount, before tax), sets the currency to the market's and keeps the terms `FIXED`. So
 don't send `value`, `durationBasis` or `duration` for an opportunity with products.
 
 Products are priced per **market** (`/markets`). A product can go on an opportunity in a market
@@ -168,7 +205,7 @@ when its `status` is `active` and it has a price in that market
 }}
 ```
 
-Checked live on 2026-11-18:
+Checked live on 2026-11-18 and 2026-12-11:
 
 - A line without `id` is **added** to the existing lines. Capsule prices it from the market;
   don't send a price.
@@ -176,7 +213,13 @@ Checked live on 2026-11-18:
 - `{"id": …, "product": {"id": …}, "_delete": true}` **removes** a line. `product` is required on
   every line, even one being removed ("product is required").
 - `quantity` must be a whole number, and is required when adding.
-- `discountType` is `PERCENTAGE` or `FIXED` (an amount off). `AMOUNT` is refused.
+- `discountType` is `PERCENTAGE` or `FIXED` (an amount off the whole line, not each unit; on a
+  recurring line, off each period). `AMOUNT` is refused.
+- **Recurring lines** take `durationBasis` (`WEEKLY`, `MONTHLY`, `QUARTERLY`, `ANNUALLY`) and `duration`
+  (the number of billing periods, 1 to 200; left out, Capsule counts 12 months' worth). **A line added without
+  `durationBasis` is a one-off even when its product recurs**, so copy the product's. On a changed
+  line, leaving them out keeps them and `null` clears them. The unit price doesn't change with the
+  basis. For example: `{"product": {"id": 77}, "quantity": 1, "durationBasis": "MONTHLY", "duration": 6}`.
 - `taxRate` is a percentage, such as `20`.
 - Removing the last line leaves the value at 0 in the market's currency; the market stays.
 - To see the lines afterwards, fetch `GET /opportunities/{id}?embed=lineItems&sideload=true`.
@@ -198,7 +241,7 @@ Checked live on 2026-11-18:
 }}
 ```
 
-`status` is `OPEN` or `CLOSED`. Stages belong to boards (`/boards/{id}/stages`).
+`status` is `OPEN` or `CLOSED`. Closing keeps the stage; reopening clears `closedOn`. Stages belong to boards (`/boards/{id}/stages`).
 
 ## Tasks
 
@@ -216,7 +259,8 @@ Checked live on 2026-11-18:
 
 - `description` is the task's title; `detail` the longer text.
 - Link to at most one of `party`, `opportunity` or `kase`; leave all out for a standalone task.
-- Complete: `{"task": {"status": "COMPLETED"}}`. Snooze: send a new `dueOn` only.
+- Complete: `{"task": {"status": "COMPLETED"}}`, with other changes in the same PUT if you like.
+  Snooze: send a new `dueOn` only; the due time is kept.
 - Clearing: `"dueTime": null`, `"category": null`, `"detail": null`. The owner can't be cleared.
 - Category ids are in `/categories` (and usually on the task's own `category`).
 
