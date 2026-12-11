@@ -8,6 +8,16 @@ adds an entry here.
 - **minor**: new endpoints, behaviour or client features.
 - **patch**: corrections and wording.
 
+## 1.2.0 (2026-12-11)
+
+- Products: an opportunity's value is its lines' total **before** tax (the skill said with tax). Recurring lines (`durationBasis`, `duration`), and how Capsule counts them.
+- Client: `--all` follows every page when a reply holds several lists (`/parties/deleted`, `sideload=true`); it used to stop after the first. It also refuses a next link to another host.
+- Goals: `/goals`, `/goals/{id}/periods`, how to read their progress, and the known goal types.
+- Associations between contacts: definitions, `embed=associations`, adding and removing.
+- Owners, teams and access controls: user roles, `/users/{id}/teams`, `/bootstrap`, and the "Private" stand-in for records the user can't see.
+- Last contacted and stage dates, `daysUntilStale`, `important` custom fields, `/settings/appearance` and the mail dropbox address.
+- Product changes that `since` misses, tasks of closed projects, repeating and track tasks, and reopening opportunities and projects.
+
 ## 1.1.2 (2026-11-28)
 
 - OAuth apps are registered at https://developer.capsulecrm.com/.

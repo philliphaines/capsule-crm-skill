@@ -24,7 +24,8 @@ Scopes: `read`, `read write` (default), `read write user_preference`.
    base64url(SHA-256(verifier)) without padding; method `S256`. Make `state` the same way.
 2. Open in the system browser:
    `…/oauth/authorise?response_type=code&client_id=…&redirect_uri=…&scope=read%20write&state=…&code_challenge=…&code_challenge_method=S256`
-3. On the redirect: fail on `error` (show `error_description`), fail if `state` doesn't match
+3. Only a link matching the registered redirect URI (scheme, host and path) counts as the redirect;
+   ignore any other. Then: fail on `error` (show `error_description`), fail if `state` doesn't match
    (never exchange the code), fail if `code` is empty.
 4. `POST /oauth/token`, form-encoded: `grant_type=authorization_code`, `code`, `redirect_uri`,
    `client_id`, `code_verifier` (plus `client_secret` for web apps).
@@ -46,6 +47,8 @@ verified link files). The redirect must match the registered one exactly.
 - `400 {"error": "invalid_grant"}` from the token endpoint means the sign-in has ended. Delete
   the token and ask the user to sign in again.
 - On a 401 from the API, refresh once and retry; a second 401 means sign in again.
+- Send the token only to `https://api.capsulecrm.com`. Check the host before following a `Link`
+  header or any other URL from a reply.
 - Only send writes if the granted `scope` (split on spaces) includes `write`; a write without it
   gets 403 `insufficient_scope`.
 

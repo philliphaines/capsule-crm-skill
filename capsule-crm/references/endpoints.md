@@ -10,16 +10,19 @@ max 100; per-record entries max 50). Follow the `Link` header's `rel="next"`
 |---|---|---|
 | GET | `/site` | `site.name`, `site.subdomain` |
 | GET | `/users/current` | The token's user (`id`, `username`) |
-| GET | `/users` | Everyone in the account; owners are referenced by these ids. Each has a default `currency` |
-| GET | `/teams` | Teams, for `team` on records |
+| GET | `/users` | Everyone in the account; owners are referenced by these ids. Each has a default `currency`. Add `sideload=true` for each user's `roles` and `defaultTeam` (an id) ([gotchas](gotchas.md#owners-teams-and-access)) |
+| GET | `/teams` | Teams, for `team` on records. Empty without access controls |
+| GET | `/users/{id}/teams` | The teams a user belongs to (undocumented). `/users/current/teams` is a 404: use the id |
+| GET | `/bootstrap` | Undocumented; what the web app starts with. `features` lists `access-controls` when the account has them; `tenant.dropboxKey` and `tenant.subdomain` make the [mail dropbox address](gotchas.md#history) |
+| GET | `/settings/appearance` | Undocumented. `appearance.backgroundColour`, `foregroundColour` (`#RRGGBB`), `logoUrl`, `colourScheme` |
 | GET | `/{parties,opportunities,kases}/tags` | Every tag in the account for that kind of record |
-| GET | `/{parties,opportunities,kases}/fields/definitions` | Custom fields: `id`, `name`, `type` (text, date, list, multiselectlist, boolean, number, link…), `options`, `tag` (DataTag), `captureRule` |
-| GET | `/pipelines`, `/pipelines/{id}/milestones` | Pipelines and their milestones |
+| GET | `/{parties,opportunities,kases}/fields/definitions` | Custom fields: `id`, `name`, `type` (text, date, list, multiselectlist, boolean, number, link…), `options`, `tag` (DataTag), `captureRule`, `important` (recommended, not required) |
+| GET | `/pipelines`, `/pipelines/{id}/milestones` | Pipelines and their milestones. `daysUntilStale` is how long an opportunity can stay at one before it's stale (null for Won and Lost) |
 | GET | `/milestones` | **Only the first pipeline's** milestones ([gotchas](gotchas.md#opportunities)) |
 | GET | `/lostreasons` | Reasons an opportunity can be lost |
 | GET | `/currencies` | Not paged |
 | GET | `/markets` | Markets, each with its own price list: `id`, `label`, `currency`, `default` |
-| GET | `/products` | Products for opportunity line items (`id`, `name`, `sku`, `status`). Add `embed=prices&sideload=true` for each price's `market` (as an object) and `amount` |
+| GET | `/products` | Products for opportunity line items (`id`, `name`, `sku`, `status`, and `durationBasis` and `duration` for recurring ones). Add `embed=prices&sideload=true` for each price's `market` (as an object) and `amount` |
 | GET | `/titles?includeBuiltinTitles=true` | Person titles (`personTitles[].title`, `systemTitle`). Without the flag only the account's own titles come back; the built-ins are Mr, Master, Mrs, Miss, Ms, Dr, Prof |
 | GET | `/countries` | 250 countries with `name`, `alpha2Code`, `alpha3Code`, `numericCode`, `dialCode`. Not paged. An address's `country` is the English `name` |
 | GET | `/boards`, `/boards/{id}/stages` | Project boards and stages (`displayOrder`) |
@@ -29,7 +32,7 @@ max 100; per-record entries max 50). Follow the `Link` header's `rel="next"`
 
 ## Contacts (parties)
 
-Embeds: `tags`, `fields`, `organisation`, `missingImportantFields`.
+Embeds: `tags`, `fields`, `organisation`, `associations`, `missingImportantFields`.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -41,6 +44,7 @@ Embeds: `tags`, `fields`, `organisation`, `missingImportantFields`.
 | GET | `/parties/{id}/opportunities`, `/parties/{id}/kases` | A contact's opportunities and projects |
 | GET | `/parties/{id}/entries` | History, newest first; `includeLinked=true` adds an organisation's people's, opportunities' and projects' entries |
 | GET | `/parties/{id}/tracks` | Tracks applied to the contact |
+| GET | `/parties/associations/definitions` | How contacts can be associated (`partyAssociationDefinitions`, at most 50): `fromName`, `toName`, `associationType`, `fromType`, `toType` ([writing.md](writing.md#associations)) |
 | GET | `/parties/deleted?since=` | Deleted (and newly restricted) ids since a time. `since` required |
 | POST | `/parties` | `{"party": {...}}` → 201 |
 | PUT | `/parties/{id}` | Only changed fields |
@@ -57,7 +61,7 @@ Without `embed=market` an opportunity's market is left out (with `sideload=true`
 | GET | `/opportunities/{id}` or up to 10 ids | `?embed=lineItems&sideload=true` for full line items ([gotchas](gotchas.md#opportunities)) |
 | GET | `/opportunities/search?q=` | |
 | POST | `/opportunities/filters/results` | |
-| GET | `/opportunities/{id}/parties` | Additional contacts |
+| GET | `/opportunities/{id}/parties` | Additional contacts, without the main one |
 | POST / DELETE | `/opportunities/{id}/parties/{partyId}` | Add / remove an additional contact (204) |
 | GET | `/opportunities/{id}/kases` | Projects linked to it |
 | GET | `/opportunities/{id}/entries`, `/opportunities/{id}/tracks` | |
@@ -65,6 +69,16 @@ Without `embed=market` an opportunity's market is left out (with `sideload=true`
 | POST | `/opportunities` | `{"opportunity": {...}}`; needs `name`, `party`, `milestone` |
 | PUT | `/opportunities/{id}` | |
 | DELETE | `/opportunities/{id}` | Permanent |
+
+## Goals
+
+Checked live on 2026-11-24. See [gotchas](gotchas.md#goals) for how to read them.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/goals` | `status=ACTIVE` for active ones only. Each has its target (`value`), `frequency`, dates, `user` or `team`, and Capsule's own progress in `stats` |
+| GET | `/goals/{id}` | |
+| GET | `/goals/{id}/periods` | `goalPeriods`, earliest first: `startOn`, `endOn`, `targetValue`, `currentValue` |
 
 ## Projects (kases)
 

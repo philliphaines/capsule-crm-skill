@@ -155,6 +155,8 @@ def rate_limit_wait(headers):
 
 def request(method, url, token, body=None, content_type=None, extra_headers=None):
     """Send one request. Returns (status, headers, raw body bytes)."""
+    if not url.startswith(HOST + "/"):  # such as a Link header naming another host
+        raise CapsuleError(f"Refusing to send the token to {url}", exit_code=2)
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -199,26 +201,42 @@ def decode(raw):
         return {"raw": raw.decode("utf-8", "replace")}
 
 
+def merge_page(merged, data):
+    """Add a page's lists to the merged reply and return the length of its longest list.
+
+    A reply can hold several lists: /parties/deleted has `restrictedParties` beside `parties`,
+    and sideload=true adds the records the main ones refer to. Those repeat from page to page,
+    so items whose id is already there are skipped.
+    """
+    longest = 0
+    for key, items in data.items():
+        if not isinstance(items, list):
+            continue
+        longest = max(longest, len(items))
+        kept = merged.get(key)
+        if not isinstance(kept, list):
+            merged[key] = kept = []
+        seen = {i["id"] for i in kept if isinstance(i, dict) and i.get("id") is not None}
+        kept += [i for i in items if not (isinstance(i, dict) and i.get("id") in seen)]
+    return longest
+
+
 def get_all(url, token, max_pages):
-    """Follow pages and merge the list under the response's single list key."""
-    merged, key, pages = None, None, 0
+    """Follow pages and merge their lists."""
+    merged, pages = None, 0
     while url and pages < max_pages:
         _, headers, raw = request("GET", url, token)
         data = decode(raw) or {}
         pages += 1
-        lists = [k for k, v in data.items() if isinstance(v, list)]
         if merged is None:
-            merged = data
-            key = lists[0] if len(lists) == 1 else None
-            if key is None:
-                return merged  # not a list response
-        else:
-            merged[key].extend(data.get(key) or [])
-        items = data.get(key) or []
+            if not any(isinstance(v, list) for v in data.values()):
+                return data  # not a list response
+            merged = {k: v for k, v in data.items() if not isinstance(v, list)}
+        count = merge_page(merged, data)
         nxt = next_link(headers.get("Link"))
         per_page = int(dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query)).get("perPage", 50))
         # A full page with no next link: ask for the following page anyway.
-        if not nxt and items and len(items) >= per_page:
+        if not nxt and count and count >= per_page:
             nxt = following_page(url)
         url = nxt
     if url:
@@ -342,13 +360,11 @@ def main(argv=None):
                     url = build_url(args.path, params + [("page", str(page))])
                     _, headers, raw = request("POST", url, token, body)
                     data = decode(raw) or {}
-                    key = next((k for k, v in data.items() if isinstance(v, list)), None)
                     if out is None:
-                        out = data
-                    elif key:
-                        out[key].extend(data[key])
+                        out = {k: v for k, v in data.items() if not isinstance(v, list)}
+                    count = merge_page(out, data)
                     per_page = int(dict(params).get("perPage", 100))
-                    if not key or (not next_link(headers.get("Link")) and len(data[key]) < per_page):
+                    if not count or (not next_link(headers.get("Link")) and count < per_page):
                         break
                     page += 1
             else:
